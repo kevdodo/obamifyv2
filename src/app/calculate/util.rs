@@ -120,6 +120,7 @@ impl CropScale {
 pub enum Algorithm {
     Optimal,
     Genetic,
+    SparseSinkhornGpu,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -129,6 +130,10 @@ pub struct GenerationSettings {
 
     pub proximity_importance: i64,
     pub algorithm: Algorithm,
+
+    /// 0 selects the resolution-based default candidate count.
+    pub sparse_sinkhorn_candidates: usize,
+    pub sparse_sinkhorn_iterations: u32,
 
     pub sidelen: u32,
     custom_target: Option<(u32, u32, Vec<u8>)>,
@@ -144,6 +149,8 @@ impl GenerationSettings {
             name,
             proximity_importance: 13, // 20
             algorithm: Algorithm::Genetic,
+            sparse_sinkhorn_candidates: 0,
+            sparse_sinkhorn_iterations: 120,
             id,
             sidelen: 128,
             custom_target: None,
@@ -182,7 +189,6 @@ impl GenerationSettings {
         let data = img.into_raw();
         self.custom_target = Some((w, h, data));
     }
-
 }
 
 pub fn load_weights(source: SourceImg) -> Vec<i64> {

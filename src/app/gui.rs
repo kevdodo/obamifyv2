@@ -562,6 +562,29 @@ impl App for ObamifyApp {
                                         },
                                     );
                                 }
+
+                                let available_presets = self.gui.presets.clone();
+                                ui.menu_button("from preset…", |ui| {
+                                    for preset in available_presets {
+                                        if ui.button(&preset.inner.name).clicked() {
+                                            let name = preset.inner.name.clone();
+                                            let img = SourceImg::from_raw(
+                                                preset.inner.width,
+                                                preset.inner.height,
+                                                preset.inner.source_img.clone(),
+                                            )
+                                            .expect("preset source dimensions must be valid");
+                                            self.gui.configuring_generation = Some((
+                                                img,
+                                                GenerationSettings::default(Uuid::new_v4(), name),
+                                                GuiImageCache::default(),
+                                            ));
+                                            #[cfg(target_arch = "wasm32")]
+                                            hide_icons();
+                                            ui.close();
+                                        }
+                                    }
+                                });
                             });
                             ui.separator();
 
@@ -753,6 +776,9 @@ impl App for ObamifyApp {
                                                     calculate::util::Algorithm::Genetic => {
                                                         "fast algorithm"
                                                     }
+                                                    calculate::util::Algorithm::SparseSinkhornGpu => {
+                                                        "sparse GPU Sinkhorn (approx.)"
+                                                    }
                                                 };
 
                                                 egui::ComboBox::from_id_salt("algorithm_select")
@@ -769,7 +795,89 @@ impl App for ObamifyApp {
                                                             settings.algorithm =
                                                                 calculate::util::Algorithm::Genetic;
                                                         }
+                                                        #[cfg(not(target_arch = "wasm32"))]
+                                                        if ui.button("sparse GPU Sinkhorn (approx.)").on_hover_text("Approximate matching on the active WGPU adapter using a sparse candidate graph.").clicked() {
+                                                            algorithm = "sparse GPU Sinkhorn (approx.)";
+                                                            settings.algorithm = calculate::util::Algorithm::SparseSinkhornGpu;
+                                                        }
                                                     });
+
+                                                if matches!(
+                                                    settings.algorithm,
+                                                    calculate::util::Algorithm::SparseSinkhornGpu
+                                                ) {
+                                                    let automatic_candidates = (50
+                                                        * settings.sidelen as usize
+                                                        * settings.sidelen as usize
+                                                        / (64 * 64))
+                                                        .clamp(50, 1_000);
+                                                    ui.horizontal(|ui| {
+                                                        ui.label("candidates per pixel:");
+                                                        egui::ComboBox::from_id_salt(
+                                                            "sinkhorn_candidate_count",
+                                                        )
+                                                        .selected_text(if settings
+                                                            .sparse_sinkhorn_candidates
+                                                            == 0
+                                                        {
+                                                            format!(
+                                                                "Auto (K={automatic_candidates})"
+                                                            )
+                                                        } else {
+                                                            format!(
+                                                                "K={}",
+                                                                settings
+                                                                    .sparse_sinkhorn_candidates
+                                                            )
+                                                        })
+                                                        .show_ui(ui, |ui| {
+                                                            if ui
+                                                                .selectable_value(
+                                                                    &mut settings
+                                                                        .sparse_sinkhorn_candidates,
+                                                                    0,
+                                                                    format!(
+                                                                        "Auto (K={automatic_candidates})"
+                                                                    ),
+                                                                )
+                                                                .clicked()
+                                                            {
+                                                                settings
+                                                                    .sparse_sinkhorn_candidates = 0;
+                                                            }
+                                                            for count in [200, 400, 800, 1_000] {
+                                                                ui.selectable_value(
+                                                                    &mut settings
+                                                                        .sparse_sinkhorn_candidates,
+                                                                    count,
+                                                                    format!("K={count}"),
+                                                                );
+                                                            }
+                                                        });
+                                                    });
+
+                                                    ui.horizontal(|ui| {
+                                                        ui.label("Sinkhorn iterations:");
+                                                        egui::ComboBox::from_id_salt(
+                                                            "sinkhorn_iteration_count",
+                                                        )
+                                                        .selected_text(format!(
+                                                            "{}",
+                                                            settings
+                                                                .sparse_sinkhorn_iterations
+                                                        ))
+                                                        .show_ui(ui, |ui| {
+                                                            for count in [60, 120, 240, 480] {
+                                                                ui.selectable_value(
+                                                                    &mut settings
+                                                                        .sparse_sinkhorn_iterations,
+                                                                    count,
+                                                                    count.to_string(),
+                                                                );
+                                                            }
+                                                        });
+                                                    });
+                                                }
                                             },
                                         );
                                     });
@@ -817,6 +925,10 @@ impl App for ObamifyApp {
 
                                         #[cfg(not(target_arch = "wasm32"))]
                                         {
+                                            let gpu = calculate::GpuContext {
+                                                device: rs.device.clone(),
+                                                queue: rs.queue.clone(),
+                                            };
                                             std::thread::spawn({
                                                 let tx = self.progress_tx.clone();
                                                 let cancelled = self.gui.process_cancelled.clone();
@@ -830,6 +942,7 @@ impl App for ObamifyApp {
                                                         settings,
                                                         &mut tx.clone(),
                                                         cancelled,
+                                                        Some(&gpu),
                                                     );
                                                     if profile {
                                                         log::info!(
@@ -838,6 +951,7 @@ impl App for ObamifyApp {
                                                         );
                                                     }
                                                     if let Err(err) = result {
+                                                        log::error!("generation failed: {err}");
                                                         tx.send(ProgressMsg::Error(
                                                             err.to_string(),
                                                         ))
@@ -897,10 +1011,11 @@ impl App for ObamifyApp {
                                     self.gui.last_progress = p;
                                 }
                                 ProgressMsg::Error(err) => {
-                                    ui.label(format!("error: {}", err));
-                                    if ui.button("close").clicked() {
-                                        ui.close();
-                                    }
+                                    log::error!("generation failed: {err}");
+                                    self.gui.show_error(err);
+                                    self.gui.hide_progress_modal();
+                                    ui.close();
+                                    break;
                                 }
                                 ProgressMsg::UpdatePreview {
                                     width,
