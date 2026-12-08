@@ -123,6 +123,24 @@ pub enum Algorithm {
     SparseSinkhornGpu,
 }
 
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum ColorSpace {
+    #[default]
+    Srgb,
+    Ycbcr,
+    Oklab,
+}
+
+impl ColorSpace {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Srgb => "Raw sRGB",
+            Self::Ycbcr => "Luminance weighted YCbCr",
+            Self::Oklab => "OKLab",
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct GenerationSettings {
     pub id: Uuid,
@@ -134,6 +152,15 @@ pub struct GenerationSettings {
     /// 0 selects the resolution-based default candidate count.
     pub sparse_sinkhorn_candidates: usize,
     pub sparse_sinkhorn_iterations: u32,
+
+    #[serde(default)]
+    pub sparse_sinkhorn_color_space: ColorSpace,
+    #[serde(default = "default_target_saliency")]
+    pub sparse_sinkhorn_target_saliency: bool,
+    #[serde(default = "default_target_weight_map")]
+    pub sparse_sinkhorn_use_target_weights: bool,
+    #[serde(default = "default_spatial_weight")]
+    pub sparse_sinkhorn_spatial_weight: f32,
 
     pub sidelen: u32,
     custom_target: Option<(u32, u32, Vec<u8>)>,
@@ -151,6 +178,10 @@ impl GenerationSettings {
             algorithm: Algorithm::Genetic,
             sparse_sinkhorn_candidates: 0,
             sparse_sinkhorn_iterations: 120,
+            sparse_sinkhorn_color_space: ColorSpace::default(),
+            sparse_sinkhorn_target_saliency: true,
+            sparse_sinkhorn_use_target_weights: true,
+            sparse_sinkhorn_spatial_weight: default_spatial_weight(),
             id,
             sidelen: 128,
             custom_target: None,
@@ -189,6 +220,18 @@ impl GenerationSettings {
         let data = img.into_raw();
         self.custom_target = Some((w, h, data));
     }
+}
+
+fn default_target_saliency() -> bool {
+    true
+}
+
+fn default_target_weight_map() -> bool {
+    true
+}
+
+fn default_spatial_weight() -> f32 {
+    0.15
 }
 
 pub fn load_weights(source: SourceImg) -> Vec<i64> {

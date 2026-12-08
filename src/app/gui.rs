@@ -5,6 +5,7 @@ use super::GuiMode;
 use super::ObamifyApp;
 use crate::app::calculate;
 use crate::app::calculate::ProgressMsg;
+use crate::app::calculate::util::ColorSpace;
 use crate::app::calculate::util::CropScale;
 use crate::app::calculate::util::GenerationSettings;
 use crate::app::calculate::util::SourceImg;
@@ -759,16 +760,6 @@ impl App for ObamifyApp {
                                                     .text("resolution"),
                                                 );
 
-                                                let slider_w = ui.available_width().min(260.0);
-                                                ui.add_sized(
-                                                    [slider_w, 20.0],
-                                                    egui::Slider::new(
-                                                        &mut settings.proximity_importance,
-                                                        0..=50,
-                                                    )
-                                                    .text("proximity importance"),
-                                                );
-
                                                 let mut algorithm = match settings.algorithm {
                                                     calculate::util::Algorithm::Optimal => {
                                                         "optimal algorithm"
@@ -806,6 +797,83 @@ impl App for ObamifyApp {
                                                     settings.algorithm,
                                                     calculate::util::Algorithm::SparseSinkhornGpu
                                                 ) {
+                                                    ui.add_space(6.0);
+                                                    ui.group(|ui| {
+                                                        ui.label(
+                                                            egui::RichText::new("Matching")
+                                                                .strong(),
+                                                        );
+                                                        ui.horizontal(|ui| {
+                                                            ui.label("Color space");
+                                                            egui::ComboBox::from_id_salt(
+                                                                "sinkhorn_color_space",
+                                                            )
+                                                            .selected_text(
+                                                                settings
+                                                                    .sparse_sinkhorn_color_space
+                                                                    .label(),
+                                                            )
+                                                            .show_ui(ui, |ui| {
+                                                                ui.selectable_value(
+                                                                    &mut settings
+                                                                        .sparse_sinkhorn_color_space,
+                                                                    ColorSpace::Srgb,
+                                                                    ColorSpace::Srgb.label(),
+                                                                );
+                                                                ui.selectable_value(
+                                                                    &mut settings
+                                                                        .sparse_sinkhorn_color_space,
+                                                                    ColorSpace::Ycbcr,
+                                                                    ColorSpace::Ycbcr.label(),
+                                                                );
+                                                                ui.selectable_value(
+                                                                    &mut settings
+                                                                        .sparse_sinkhorn_color_space,
+                                                                    ColorSpace::Oklab,
+                                                                    ColorSpace::Oklab.label(),
+                                                                );
+                                                            });
+                                                        });
+                                                        ui.checkbox(
+                                                            &mut settings
+                                                                .sparse_sinkhorn_target_saliency,
+                                                            "Target saliency",
+                                                        )
+                                                        .on_hover_text(
+                                                            "Boost color matching around target lightness edges and spectral-residual saliency.",
+                                                        );
+                                                        ui.checkbox(
+                                                            &mut settings
+                                                                .sparse_sinkhorn_use_target_weights,
+                                                            "Use target importance mask",
+                                                        )
+                                                        .on_hover_text(
+                                                            "The built-in Obama target has a hand-drawn face silhouette. Custom targets use uniform weights, so this has no effect on them.",
+                                                        );
+                                                        let slider_w =
+                                                            ui.available_width().min(260.0);
+                                                        ui.add_sized(
+                                                            [slider_w, 20.0],
+                                                            egui::Slider::new(
+                                                                &mut settings
+                                                                    .sparse_sinkhorn_spatial_weight,
+                                                                0.0..=0.25,
+                                                            )
+                                                            .fixed_decimals(2)
+                                                            .text("spatial cost"),
+                                                        )
+                                                        .on_hover_text(
+                                                            "Favor nearby source positions slightly. Set to 0 to ignore distance.",
+                                                        );
+                                                        ui.label(
+                                                            egui::RichText::new(
+                                                                "Saliency and mask scale color error only; spatial cost stays independent.",
+                                                            )
+                                                            .small()
+                                                            .color(ui.visuals().weak_text_color()),
+                                                        );
+                                                    });
+
                                                     let automatic_candidates = (50
                                                         * settings.sidelen as usize
                                                         * settings.sidelen as usize
@@ -877,6 +945,16 @@ impl App for ObamifyApp {
                                                             }
                                                         });
                                                     });
+                                                } else {
+                                                    let slider_w = ui.available_width().min(260.0);
+                                                    ui.add_sized(
+                                                        [slider_w, 20.0],
+                                                        egui::Slider::new(
+                                                            &mut settings.proximity_importance,
+                                                            0..=50,
+                                                        )
+                                                        .text("proximity importance"),
+                                                    );
                                                 }
                                             },
                                         );
